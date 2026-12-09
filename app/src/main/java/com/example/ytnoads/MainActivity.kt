@@ -51,11 +51,17 @@ class Cau(private val act: MainActivity) {
     fun moVideo(url: String) {
         act.runOnUiThread { act.moVideo(url) }
     }
+
+    // Bấm vào tên/ảnh kênh trong khung phát: mở trang kênh ở màn duyệt
+    @JavascriptInterface
+    fun moKenh(url: String) {
+        act.runOnUiThread { act.moKenh(url) }
+    }
 }
 
 class MainActivity : Activity() {
 
-    private lateinit var web: WebView          // duyệt trang chủ, tìm kiếm
+    private lateinit var web: WebView          // duyệt trang chủ, tìm kiếm, kênh
     private lateinit var pl: WebView           // phát video
     private lateinit var keo: SwipeRefreshLayout
     private lateinit var goc: FrameLayout
@@ -119,7 +125,7 @@ class MainActivity : Activity() {
     })();
     """.trimIndent()
 
-    // Ẩn banner quảng cáo, bỏ qua quảng cáo trong video
+    // Ẩn banner quảng cáo, bỏ qua quảng cáo trong video; thanh lọc chỉ ẩn ngoài trang kênh
     private val jsChan = """
     (function(){
       if (window.__ytNoAds) return; window.__ytNoAds = 1;
@@ -128,11 +134,19 @@ class MainActivity : Activity() {
         'ytm-companion-slot,ytm-statement-banner-renderer,ad-slot-renderer,' +
         'ytm-display-ad-renderer,.ad-container,.ytp-ad-overlay-container,.ytp-ad-image-overlay,' +
         'ytm-promoted-sparkles-text-search-renderer,ytm-search-pyv-renderer,' +
-        'ytm-chip-cloud-renderer,ytm-feed-filter-chip-bar-renderer,ytm-chip-cloud-chip-renderer,.chip-cloud,' +
         'ytm-mini-guide-renderer,ytd-mini-guide-renderer,#mini-guide-background,' +
         'ytm-brand-video-singleton-renderer{display:none!important}' +
+        'html:not([data-ykenh]) ytm-chip-cloud-renderer,html:not([data-ykenh]) ytm-feed-filter-chip-bar-renderer,' +
+        'html:not([data-ykenh]) ytm-chip-cloud-chip-renderer,html:not([data-ykenh]) .chip-cloud{display:none!important}' +
         'html,body{overflow-x:hidden!important;max-width:100vw!important}';
       document.head.appendChild(css);
+      function dauKenh(){
+        var k = /^\/(@|channel\/|c\/|user\/)/.test(location.pathname);
+        if (k) document.documentElement.setAttribute('data-ykenh', '1');
+        else document.documentElement.removeAttribute('data-ykenh');
+      }
+      dauKenh();
+      setInterval(dauKenh, 500);
       var tuaQc = false;
       setInterval(function(){
         var p = document.querySelector('.html5-video-player');
@@ -246,6 +260,23 @@ class MainActivity : Activity() {
         if (!a) return;
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         Android.thuNho();
+      }, true);
+    })();
+    """.trimIndent()
+
+    // Trong khung phát: bấm tên/ảnh kênh thì mở trang kênh (nút Đăng ký vẫn bấm bình thường)
+    private val jsKenh = """
+    (function(){
+      if (window.__ytKenh) return; window.__ytKenh = 1;
+      document.addEventListener('click', function(e){
+        var t = e.target;
+        if (!t || !t.closest) return;
+        var a = t.closest('a[href]');
+        if (!a) return;
+        if ((a.hostname || '').indexOf('youtube.com') < 0) return;
+        if (!/^\/(@|channel\/|c\/|user\/)/.test(a.pathname || '')) return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        Android.moKenh(a.href);
       }, true);
     })();
     """.trimIndent()
@@ -376,14 +407,14 @@ class MainActivity : Activity() {
     })();
     """.trimIndent()
 
-    // Tự chọn độ phân giải tốt nhất theo mạng; bạn chọn tay trong cài đặt thì app dừng can thiệp video đó
+    // Tự chọn độ phân giải theo mạng: chỉ hạ khi giật, không nâng lại mức đã từng giật, nâng rất thưa
     private val jsPhanGiai = """
     (function(){
       if (window.__ytPG) return; window.__ytPG = 1;
       var DS = ['hd2160','hd1440','hd1080','hd720','large','medium','small','tiny'];
       var CAN = {hd2160:16, hd1440:8, hd1080:4, hd720:2.2, large:1.1, medium:0.6, small:0.3, tiny:0.15};
       var TRAN = 'hd1080';
-      var vid = '', muc = -1, lv = [], thuCong = false, toiDat = 0, chamMenu = 0;
+      var vid = '', muc = -1, san = 0, lv = [], thuCong = false, toiDat = 0, chamMenu = 0;
       var lastStall = 0, lastDoi = 0, dangCho = 0, daGan = false, att = false;
       function pl(){ return document.querySelector('.html5-video-player') || document.getElementById('movie_player'); }
       function mang(){
@@ -415,6 +446,7 @@ class MainActivity : Activity() {
         lv = DS.filter(function(x){ return a.indexOf(x) >= 0 && DS.indexOf(x) >= cap; });
         if (!lv.length) return false;
         muc = layMuc();
+        san = 0;
         ap();
         return true;
       }
@@ -429,14 +461,6 @@ class MainActivity : Activity() {
         var t = e.target;
         if (t && t.closest && t.closest('[class*="ettings"],[class*="ytp-panel"],[class*="ytp-popup"],[class*="uality"]')) chamMenu = Date.now();
       }, true);
-      var c = navigator.connection;
-      if (c && c.addEventListener) {
-        c.addEventListener('change', function(){
-          if (thuCong || muc < 0) return;
-          var n = layMuc();
-          if (n > muc) { muc = n; ap(); }
-        });
-      }
       setInterval(function(){
         var p = pl(), v = document.querySelector('video');
         if (!p || !v || !p.getAvailableQualityLevels) return;
@@ -452,7 +476,7 @@ class MainActivity : Activity() {
         var m = location.search.match(/[?&]v=([^&]+)/);
         var id = m ? m[1] : '';
         if (!id) return;
-        if (id !== vid) { vid = id; thuCong = false; daGan = false; muc = -1; lastStall = 0; dangCho = 0; }
+        if (id !== vid) { vid = id; thuCong = false; daGan = false; muc = -1; san = 0; lastStall = 0; dangCho = 0; }
         if (thuCong) return;
         if (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')) return;
         if (!daGan) {
@@ -460,15 +484,17 @@ class MainActivity : Activity() {
           return;
         }
         var now = Date.now();
+        // giật thật sự (đứng hình quá 3 giây): hạ 1 mức và khóa không nâng lại mức cũ
         if (!v.paused && !v.seeking && v.readyState < 3) {
           if (!dangCho) dangCho = now;
-          else if (now - dangCho > 1500) {
+          else if (now - dangCho > 3000) {
             dangCho = now;
             lastStall = now;
-            if (muc < lv.length - 1) { muc++; ap(); }
+            if (muc < lv.length - 1) { muc++; san = muc; ap(); }
           }
         } else { dangCho = 0; }
-        if (muc > 0 && now - lastStall > 40000 && now - lastDoi > 30000 && dem(v) >= 20 && CAN[lv[muc - 1]] <= mang()) {
+        // nâng thử rất thưa: ổn định 3 phút, đệm đầy 45 giây, chưa từng giật ở mức trên
+        if (muc > san && now - lastStall > 180000 && now - lastDoi > 180000 && dem(v) >= 45 && CAN[lv[muc - 1]] <= mang()) {
           muc--;
           ap();
         }
@@ -524,6 +550,7 @@ class MainActivity : Activity() {
                 view.evaluateJavascript(jsTuPhat, null)
                 view.evaluateJavascript(jsBao, null)
                 view.evaluateJavascript(jsLogo, null)
+                view.evaluateJavascript(jsKenh, null)
                 view.evaluateJavascript(jsKeo, null)
                 view.evaluateJavascript(jsPhanGiai, null)
             } else {
@@ -565,6 +592,12 @@ class MainActivity : Activity() {
         clip.visibility = View.VISIBLE
         phongTo()
         pl.loadUrl(url)
+    }
+
+    // Mở trang kênh ở màn duyệt, thu nhỏ video xuống dưới để xem kênh
+    fun moKenh(url: String) {
+        web.loadUrl(url)
+        if (coPlayer && !dangMini) thuNho()
     }
 
     fun phongTo() {
@@ -673,7 +706,8 @@ class MainActivity : Activity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            userAgentString = userAgentString.replace("; wv", "")
+            // Bỏ dấu hiệu WebView để Google cho đăng nhập (cần khi đăng ký kênh)
+            userAgentString = userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
             useWideViewPort = true
             loadWithOverviewMode = false
             setSupportZoom(false)
