@@ -146,7 +146,7 @@ class MainActivity : Activity() {
         else document.documentElement.removeAttribute('data-ykenh');
       }
       dauKenh();
-      setInterval(dauKenh, 500);
+      setInterval(dauKenh, 1500);
       var tuaQc = false;
       setInterval(function(){
         var p = document.querySelector('.html5-video-player');
@@ -317,7 +317,7 @@ class MainActivity : Activity() {
         var v = document.querySelector('video');
         if (!v || !v.currentSrc) return;
         var phat = !v.paused && !v.ended;
-        if (phat) {
+        if (phat && !v.seeking && v.readyState >= 3) {
           var pos0 = v.currentTime || 0;
           if (Math.abs(pos0 - lastPos) < 0.05) { stuck++; } else { stuck = 0; }
           lastPos = pos0;
@@ -413,7 +413,7 @@ class MainActivity : Activity() {
       if (window.__ytPG) return; window.__ytPG = 1;
       var DS = ['hd2160','hd1440','hd1080','hd720','large','medium','small','tiny'];
       var CAN = {hd2160:16, hd1440:8, hd1080:4, hd720:2.2, large:1.1, medium:0.6, small:0.3, tiny:0.15};
-      var TRAN = 'hd1080';
+      var TRAN = 'hd720';
       var vid = '', muc = -1, san = 0, lv = [], thuCong = false, toiDat = 0, chamMenu = 0;
       var lastStall = 0, lastDoi = 0, dangCho = 0, daGan = false, att = false;
       function pl(){ return document.querySelector('.html5-video-player') || document.getElementById('movie_player'); }
@@ -603,6 +603,7 @@ class MainActivity : Activity() {
     fun phongTo() {
         if (!coPlayer) return
         dangMini = false
+        web.onPause()
         barNen.visibility = View.GONE
         tap.visibility = View.GONE
         datDay(0)
@@ -664,6 +665,7 @@ class MainActivity : Activity() {
             tap.visibility = View.VISIBLE
             datDay(barH)
             dangMini = true
+            web.onResume()
             dangDo = false
         }
     }
@@ -671,6 +673,7 @@ class MainActivity : Activity() {
     fun dong() {
         pl.loadUrl("about:blank")
         pl.clearHistory()
+        web.onResume()
         coPlayer = false
         dangMini = false
         dangDo = false
@@ -745,7 +748,7 @@ class MainActivity : Activity() {
             )
         }
 
-        web = BenWebView(this)
+        web = WebView(this)
         pl = BenWebView(this)
         PlayService.web = pl
         caiDat(web)
