@@ -82,11 +82,11 @@ class PlayService : Service() {
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ytnoads:play")
-        wl?.acquire()
+        wl?.setReferenceCounted(false)
 
         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ytnoads:wifi")
-        wifi?.acquire()
+        wifi?.setReferenceCounted(false)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -100,14 +100,32 @@ class PlayService : Service() {
     }
 
     // ---- lệnh điều khiển gửi vào trang YouTube ----
+    private val nha = Runnable {
+        wl?.let { if (it.isHeld) it.release() }
+        wifi?.let { if (it.isHeld) it.release() }
+    }
+
+    // Đang phát thì giữ máy thức; dừng quá 60 giây thì nhả để đỡ nóng, đỡ tốn pin
+    private fun giuMay(dangPhat: Boolean) {
+        main.removeCallbacks(nha)
+        if (dangPhat) {
+            wl?.acquire()
+            wifi?.acquire()
+        } else {
+            main.postDelayed(nha, 60000)
+        }
+    }
+
     private fun lenhPhat() {
         phat = true
+        giuMay(true)
         capNhatNgay()
         js("var v=document.querySelector('video');if(v)v.play();")
     }
 
     private fun lenhDung() {
         phat = false
+        giuMay(false)
         capNhatNgay()
         js("var v=document.querySelector('video');if(v)v.pause();")
     }
@@ -137,6 +155,7 @@ class PlayService : Service() {
             tieuDe = t
             kenh = k
             phat = p
+            if (doiTT) giuMay(p)
             vt = v
             dai = d
             if (a != anhUrl) {
@@ -241,6 +260,7 @@ class PlayService : Service() {
 
     override fun onDestroy() {
         hien = null
+        main.removeCallbacks(nha)
         try { ms.release() } catch (e: Exception) { }
         wl?.let { if (it.isHeld) it.release() }
         wifi?.let { if (it.isHeld) it.release() }
