@@ -413,7 +413,7 @@ class MainActivity : Activity() {
       if (window.__ytPG) return; window.__ytPG = 1;
       var DS = ['hd2160','hd1440','hd1080','hd720','large','medium','small','tiny'];
       var CAN = {hd2160:16, hd1440:8, hd1080:4, hd720:2.2, large:1.1, medium:0.6, small:0.3, tiny:0.15};
-      var TRAN = 'hd720';
+      var TRAN = 'hd1080';
       var vid = '', muc = -1, san = 0, lv = [], thuCong = false, toiDat = 0, chamMenu = 0;
       var lastStall = 0, lastDoi = 0, dangCho = 0, daGan = false, att = false;
       function pl(){ return document.querySelector('.html5-video-player') || document.getElementById('movie_player'); }
@@ -461,9 +461,25 @@ class MainActivity : Activity() {
         var t = e.target;
         if (t && t.closest && t.closest('[class*="ettings"],[class*="ytp-panel"],[class*="ytp-popup"],[class*="uality"]')) chamMenu = Date.now();
       }, true);
+      var tat = false;
+      function datMuc(q){
+        var p = pl();
+        if (!p) return;
+        toiDat = Date.now();
+        try { if (p.setPlaybackQualityRange) p.setPlaybackQualityRange(q, q); } catch(e) {}
+        try { if (p.setPlaybackQuality) p.setPlaybackQuality(q); } catch(e) {}
+      }
+      // tắt màn hình: chỉ cần tiếng nên hạ 144p; mở lại thì trả mức cũ
+      window.__ytManHinh = function(an){
+        tat = an; dangCho = 0; lastDoi = Date.now();
+        if (an) datMuc('tiny');
+        else if (muc >= 0) datMuc(lv[muc]);
+        else datMuc(TRAN);
+      };
       setInterval(function(){
         var p = pl(), v = document.querySelector('video');
         if (!p || !v || !p.getAvailableQualityLevels) return;
+        if (tat) { datMuc('tiny'); return; }
         if (!att && p.addEventListener) {
           att = true;
           try {
@@ -831,6 +847,20 @@ class MainActivity : Activity() {
         setContentView(goc)
 
         web.loadUrl("https://m.youtube.com")
+    }
+
+    private fun manHinh(an: Boolean) {
+        if (coPlayer) pl.evaluateJavascript("window.__ytManHinh&&window.__ytManHinh($an);", null)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        manHinh(false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        manHinh(true)
     }
 
     override fun onPause() {
